@@ -28,4 +28,4 @@ Supplemental material: [native pilot evidence walkthrough](review/README.md).
 
 ## Automatic task lifecycle
 
-Native Codex uses the bundled full CARD runtime after normal hook trust. Python 3, PyYAML and filelock must be available on the client. The browser/cloud MCP path maintains the same full CARD on the server. Both use the existing publication checker and scoped permissions; do not deliver one task through both paths. Read-only connections do not save CARDs. Native and browser model-driven acceptance is still in progress; tool availability alone is not proof of automatic completion.
+Native Codex uses the bundled full CARD runtime after normal hook trust. Python 3, PyYAML and filelock must be available on the client. Connected assistants can submit completed work with its supporting evidence. Once accepted, the result is available to people and clients with permission to read it. Submit each result once. Read-only connections do not save CARDs. Native and browser model-driven acceptance is still in progress; tool availability alone is not proof of automatic completion.
