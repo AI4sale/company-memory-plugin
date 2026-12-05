@@ -7,10 +7,14 @@ import base64
 import hashlib
 import json
 import mimetypes
+import os
 from pathlib import Path
 import time
 import urllib.error
 import urllib.request
+
+
+_codex_transport = None
 
 
 class CardTransportError(RuntimeError):
@@ -40,6 +44,18 @@ class MCPCardClient:
         # token between calls. This adapter never changes native credentials.
         path=Path(self.config['credential_file'])
         if path.is_symlink():raise CardTransportError('unsafe_credential_store')
+        if os.name == 'nt' and not path.exists():
+            from .codex_transport import CodexTransport
+            deadline = min(getattr(self, 'deadline', float('inf')), time.monotonic() + 23)
+            # Separate client objects within the same hook share one authenticated connection.
+            global _codex_transport
+            if _codex_transport is None:
+                _codex_transport = CodexTransport(deadline)
+            result = _codex_transport.call(name, args, deadline)
+            value = result.get('structuredContent') or {}
+            if result.get('isError') or not value or value.get('status') == 'error':
+                raise CardTransportError(value.get('code', 'memory_request_failed'))
+            return value
         credentials=json.loads(path.read_text(encoding='utf-8'))
         matches=[v for v in credentials.values() if isinstance(v,dict) and
             v.get('server_name')=='company-memory' and v.get('server_url')==endpoint]

@@ -1,5 +1,16 @@
 # Company Memory task CARD protocol
 
+On Windows, Codex can keep the approved MCP connection in its secure credential
+store. The native hook then calls the connected Company Memory server through
+Codex. The task still uses its original CARD and permissions.
+
+If the account has multiple writable zones, ask which one to use for this chat.
+Use the exact memory and zone IDs returned together by `company_memory_account`.
+For a new native CARD, store that choice in `selected-route.json` beside the
+chat's native `binding.json` in the plugin data directory. The JSON object has
+two string fields, `memory_id` and `zone_id`. The hook checks the choice against
+the current grants. Keep an existing task in its original zone.
+
 Company Memory runs as part of the work, without separate user commands to read
 or save. An approved connection defines the scope; it is not permission to copy
 an entire conversation or to exceed the client's rights.

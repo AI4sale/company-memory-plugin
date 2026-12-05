@@ -56,8 +56,16 @@ def main():
             output=result.setdefault('hookSpecificOutput',{'hookEventName':event['hook_event_name']})
             output['additionalContext']=output.get('additionalContext','')+'\n'+note
         print(json.dumps(result,ensure_ascii=True));return
-    primary=account.get('memory_id')
-    routes=[r for r in account.get('card_protocol',{}).get('routes',[]) if r['memory_id']==primary]
+    primary=account.get('memory_id') or account.get('primary_memory_id')
+    routes=account.get('card_protocol',{}).get('routes',[])
+    selection=folder/'selected-route.json'
+    if selection.is_file():
+        if selection.is_symlink():raise ValueError('unsafe route selection')
+        chosen=json.loads(selection.read_bytes())
+        routes=[r for r in routes if (r['memory_id'],r['zone_id'])==
+                (chosen['memory_id'],chosen['zone_id'])]
+    else:
+        routes=[r for r in routes if primary is not None and r['memory_id']==primary]
     if len(routes)!=1:
         print(json.dumps({'continue':True,'hookSpecificOutput':{'hookEventName':event['hook_event_name'],
             'additionalContext':'Company Memory automatic CARD delivery requires one explicitly selected writable memory zone. Check account and use the approved connection workflow; do not invent a destination or claim the lifecycle is active.'}}));return
@@ -69,6 +77,7 @@ def main():
     version=hashlib.sha256((runtime/'scripts/codex_card_hook_pilot.py').read_bytes()+
         (runtime/'scripts/codex_mcp_card_adapter.py').read_bytes()+
         (runtime/'integrations/company_memory_mcp/card_client.py').read_bytes()+
+        (runtime/'integrations/company_memory_mcp/codex_transport.py').read_bytes()+
         (runtime/'integrations/company_memory_mcp/native_storage.py').read_bytes()).hexdigest()
     identity=json.dumps([route,str(workspace),version],sort_keys=True).encode()
     consumer=DATA/'consumers'/hashlib.sha256(identity).hexdigest()[:24]
