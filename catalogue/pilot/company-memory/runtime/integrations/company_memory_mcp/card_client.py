@@ -15,6 +15,7 @@ import urllib.request
 
 
 _codex_transport = None
+hook_deadline = float('inf')
 
 
 class CardTransportError(RuntimeError):
@@ -46,7 +47,7 @@ class MCPCardClient:
         if path.is_symlink():raise CardTransportError('unsafe_credential_store')
         if os.name == 'nt' and not path.exists():
             from .codex_transport import CodexTransport
-            deadline = min(getattr(self, 'deadline', float('inf')), time.monotonic() + 23)
+            deadline = min(hook_deadline, getattr(self, 'deadline', float('inf')), time.monotonic() + 30)
             # Separate client objects within the same hook share one authenticated connection.
             global _codex_transport
             if _codex_transport is None:

@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 ROOT=Path(os.environ['PLUGIN_ROOT']).resolve()
 DATA=Path(os.environ['PLUGIN_DATA']).resolve()
@@ -22,6 +23,10 @@ def main():
     runtime=ROOT/'runtime'
     sys.path.insert(0,str(runtime))
     from integrations.company_memory_mcp.card_client import MCPCardClient
+    from integrations.company_memory_mcp import card_client
+    # Leave the host time to consume the JSON response, even on a cold start.
+    card_client.hook_deadline=time.monotonic() + (48 if event.get('hook_event_name') in
+                                                 ('UserPromptSubmit','SessionStart') else 24)
     from integrations.codex_memory_session_context import ensure_binding
     from scripts.codex_card_hook_pilot import atomic,encoded,Pilot,load_adapter,repair_artifact_list
     from integrations.company_memory_mcp.native_storage import NativeStorage
@@ -34,6 +39,12 @@ def main():
     client.timeout=3
     cached_path=folder/'native-consumer.json'
     cached=json.loads(cached_path.read_bytes()) if cached_path.exists() else None
+    choice=folder/'selected-route.json'
+    awaiting=folder/'route-choice-turn.json'
+    if (not cached and not choice.exists() and awaiting.is_file() and event.get('turn_id')
+            and event.get('hook_event_name') in ('PreToolUse','Stop')
+            and json.loads(awaiting.read_bytes()).get('turn_id')==event['turn_id']):
+        print(json.dumps({'continue':True}));return
     account=None
     if event.get('hook_event_name')!='PreToolUse' or cached is None:
         try:account=client.call('company_memory_account',{})
@@ -58,15 +69,18 @@ def main():
         print(json.dumps(result,ensure_ascii=True));return
     primary=account.get('memory_id') or account.get('primary_memory_id')
     routes=account.get('card_protocol',{}).get('routes',[])
-    selection=folder/'selected-route.json'
-    if selection.is_file():
-        if selection.is_symlink():raise ValueError('unsafe route selection')
-        chosen=json.loads(selection.read_bytes())
+    if choice.is_file():
+        if choice.is_symlink():raise ValueError('unsafe route selection')
+        chosen=json.loads(choice.read_bytes())
         routes=[r for r in routes if (r['memory_id'],r['zone_id'])==
                 (chosen['memory_id'],chosen['zone_id'])]
     else:
         routes=[r for r in routes if primary is not None and r['memory_id']==primary]
     if len(routes)!=1:
+        if not cached and not choice.exists() and event.get('turn_id'):
+            atomic(awaiting,encoded({'turn_id':event['turn_id']}))
+        if event.get('hook_event_name') in ('PreToolUse','Stop'):
+            print(json.dumps({'continue':True}));return
         print(json.dumps({'continue':True,'hookSpecificOutput':{'hookEventName':event['hook_event_name'],
             'additionalContext':'Company Memory automatic CARD delivery requires one explicitly selected writable memory zone. Check account and use the approved connection workflow; do not invent a destination or claim the lifecycle is active.'}}));return
     route=routes[0]
