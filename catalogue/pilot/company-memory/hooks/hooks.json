@@ -6,7 +6,7 @@
           {
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/hooks/run.py\"",
-            "commandWindows": "python \"%PLUGIN_ROOT%\\hooks\\run.py\"",
+            "commandWindows": "python -c \"import sys; sys.path[:] = filter(None, sys.path); import os, runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'], 'hooks', 'run.py'), run_name='__main__')\"",
             "timeout": 30,
             "async": false,
             "additionalContextLimit": 6000
@@ -20,7 +20,7 @@
           {
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/hooks/run.py\"",
-            "commandWindows": "python \"%PLUGIN_ROOT%\\hooks\\run.py\"",
+            "commandWindows": "python -c \"import sys; sys.path[:] = filter(None, sys.path); import os, runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'], 'hooks', 'run.py'), run_name='__main__')\"",
             "timeout": 30,
             "async": false
           }
@@ -34,7 +34,7 @@
           {
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/hooks/run.py\"",
-            "commandWindows": "python \"%PLUGIN_ROOT%\\hooks\\run.py\"",
+            "commandWindows": "python -c \"import sys; sys.path[:] = filter(None, sys.path); import os, runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'], 'hooks', 'run.py'), run_name='__main__')\"",
             "timeout": 30,
             "async": false,
             "additionalContextLimit": 6000
@@ -49,7 +49,7 @@
           {
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/hooks/run.py\"",
-            "commandWindows": "python \"%PLUGIN_ROOT%\\hooks\\run.py\"",
+            "commandWindows": "python -c \"import sys; sys.path[:] = filter(None, sys.path); import os, runpy; runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'], 'hooks', 'run.py'), run_name='__main__')\"",
             "timeout": 30,
             "async": false,
             "additionalContextLimit": 6000
