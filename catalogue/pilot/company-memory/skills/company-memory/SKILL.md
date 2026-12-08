@@ -11,6 +11,13 @@ This is the automatic task-memory lifecycle. Do not wait for the user to say
 first work task. Keep the user's substantive answer intact; memory bookkeeping
 does not replace it. A read-only grant permits retrieval, not publication.
 
+On native hosts that advertise `update-fields` in the current chat's
+`INSTRUCTIONS.md`, use the documented writer for every CARD edit. Read the
+current revision, serialize the changed named fields with a JSON library and
+pass the UTF-8 payload to the writer. Use `--body-file` for existing prose.
+The writer produces the Markdown export. If the revision changed, read the
+updated fields before merging your changes.
+
 Choose the lifecycle before proceeding: if this host supplies a local CARD and
 native hook instructions, follow them and use native Stop delivery. In ChatGPT
 web, Cloud Work or another MCP-only client, use task_begin, task_resume,

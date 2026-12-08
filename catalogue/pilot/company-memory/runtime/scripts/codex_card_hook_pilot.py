@@ -26,7 +26,7 @@ except ModuleNotFoundError:
 
 MARKER = re.compile(rb"\n<!-- company-memory-complete: (\{[^\r\n]*\}) -->\r?\n?$")
 MAX_CARD = 128 * 1024
-INSTRUCTION_VERSION = "card-context.v4"
+INSTRUCTION_VERSION = "card-context.fields.v1"
 NO_VFP = "VFP не запрашивался и не получен"
 MEMORY_TOOLS = {prefix + operation: operation for prefix in (
     "mcp__codex_apps__cloudmemory_oauth_probe_",
@@ -114,6 +114,20 @@ def parse_card(data):
     match = MARKER.search(data)
     raw = data[:match.start()] if match else data
     marker = json.loads(match.group(1)) if match else {}
+    if raw.startswith(b"---\n{"):
+        end = raw.find(b"\n---\n", 4)
+        if end >= 0:
+            try:
+                meta = json.loads(raw[4:end])
+            except ValueError:
+                meta = None  # Older YAML flow mappings need the legacy reader.
+            route = meta.get("_pilot") if isinstance(meta, dict) else None
+            if isinstance(route, dict) and "text_body_bytes" in route:
+                size = route["text_body_bytes"]
+                start = end + 5
+                if type(size) is not int or size < 0 or len(raw) != start + size + 3 or not raw.endswith(b"\n\n\n"):
+                    raise PilotError("Incomplete structured CARD body")
+                return raw, marker, meta, raw[start:start + size].decode("utf-8")
     text = raw.decode("utf-8")
     parts = re.split(r"^---\s*$", text, maxsplit=2, flags=re.MULTILINE)
     if len(parts) != 3 or parts[0].strip():
@@ -272,14 +286,64 @@ class Pilot:
                 raise PilotError("no-VFP CARD requires the exact absence statement in metadata and body")
         elif NO_VFP in statement or NO_VFP in body:
             raise PilotError("requested VFP cannot be recorded as not requested")
-        if "Агент ещё не записал" in body or not any(line.strip() and not line.startswith("#") for line in body.splitlines()):
+        initializer = "# Обращение\n\nАгент ещё не записал содержание, фактический итог и основание классификации VFP."
+        if not body.strip() or body.strip() == initializer:
             raise PilotError("CARD requires substantive content rather than an initializer")
+
+    def update_fields(self, session, expected, changes, body_file=None):
+        """Merge editable fields into the original task in one atomic revision."""
+        allowed = {"title", "description", "summary", "statement", "vfp_status", "body", "artifact_files"}
+        if not isinstance(changes, dict) or changes.keys() - allowed or (not changes and body_file is None):
+            raise PilotError("Invalid CARD field update")
+        if any(not isinstance(value, str) for key, value in changes.items() if key != "artifact_files"):
+            raise PilotError("CARD text fields require strings")
+        if "artifact_files" in changes and not (isinstance(changes["artifact_files"], list)
+                and all(isinstance(item, str) for item in changes["artifact_files"])):
+            raise PilotError("Invalid artifact list")
+        if body_file is not None and "body" in changes:
+            raise PilotError("Supply the body once")
+        path = self.directory(session) / "CARD.md"
+        with locked(path.parent / "edit.lock", wait=2):
+            data = path.read_bytes()
+            if digest(data) != expected:
+                raise PilotError("CARD revision changed; reload before editing")
+            _, marker, meta, body = parse_card(data)
+            if marker or meta["_pilot"]["task_id"] != self.adapter._task_id(session):
+                raise PilotError("CARD update requires the original unsealed task")
+            for name in ("title", "description"):
+                if name in changes:
+                    meta[name] = changes[name]
+            for name in ("summary", "artifact_files"):
+                if name in changes:
+                    meta["_pilot"][name] = changes[name]
+            for name, key in (("statement", "statement"), ("vfp_status", "status")):
+                if name in changes:
+                    meta["vfp"][key] = changes[name]
+            body = body_file.read_bytes().decode("utf-8") if body_file else changes.get("body", body)
+            self.validate_content(meta, body)
+            payload = body.encode("utf-8")
+            meta["_pilot"]["text_body_bytes"] = len(payload)
+            header = json.dumps(meta, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            for char in ("\u0085", "\u2028", "\u2029"):
+                header = header.replace(char, "\\u%04x" % ord(char))
+            header = header.encode("utf-8")
+            # Legacy Markdown readers accept the JSON mapping as YAML.
+            # Three terminal LFs separate literal user comments from the actual seal.
+            updated = b"---\n" + header + b"\n---\n" + payload + b"\n\n\n"
+            parse_card(updated)
+            atomic(path, updated)
+            return {"status": "updated", "sha256": digest(updated)}
 
     def contract(self, session):
         card = self.directory(session) / "CARD.md"
         command = subprocess.list2cmdline([sys.executable, str(Path(__file__).resolve()),
             "--consumer-root", str(self.consumer_root), "--state-dir", str(self.root), "mark-done"])
-        return (f"CARD ОБЯЗАТЕЛЬНА: прочитай {card} и до ответа запиши title, description, суть обращения, фактический итог, "
+        writer = command.rsplit(" ", 1)[0]
+        return (f"Штатная запись: {writer} revision возвращает sha256. "
+            f"Запиши поля через {writer} update-fields --sha256 <ревизия> --fields-file <UTF-8 JSON> "
+            "[--body-file <файл UTF-8>]. Сериализуй словарь программно. Поля: title, description, summary, "
+            "vfp_status, statement, body, artifact_files. Передавай только изменения. Текст можно передать "
+            "обычным файлом. CARD.md формируется программой. " + f"CARD ОБЯЗАТЕЛЬНА: прочитай {card} и до ответа запиши title, description, суть обращения, фактический итог, "
             "основания, ограничения и _pilot.summary, даже для разговора без результата. Сохрани полный OKF и неизвестные поля. "
             "Заполни vfp.status: not_requested / not_obtained / pending / obtained и vfp.statement. "
             f"Если VFP не запрашивался, statement и текст CARD должны содержать точно: «{NO_VFP}». "
@@ -327,7 +391,7 @@ class Pilot:
             if journal:
                 text += f" Журнал: {journal.name}."
             return text
-        return f"Обновляй CARD перед ответом: {folder / 'CARD.md'}."
+        return f"Записывай результат через update-fields из INSTRUCTIONS.md. Карточка: {folder / 'CARD.md'}."
 
     def compact(self, event):
         if event.get("source") != "compact":
@@ -771,16 +835,39 @@ def main():
     parser.add_argument("--consumer-root", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, default=Path.home() / ".codex" / "company-memory-card-pilot")
     parser.add_argument("--scope-root", type=Path, action="append", default=[])
-    parser.add_argument("command", choices=["hook", "worker", "mark-done", "status", "restore"])
+    parser.add_argument("command", choices=["hook", "worker", "mark-done", "status", "restore", "revision", "update-fields"])
     parser.add_argument("--session-id")
     parser.add_argument("--turn-id")
     parser.add_argument("--artifact-ref")
     parser.add_argument("--sha256")
     parser.add_argument("--destination", type=Path)
+    parser.add_argument("--fields-file", type=Path)
+    parser.add_argument("--body-file", type=Path)
     args = parser.parse_args()
     try:
         pilot = Pilot(args.consumer_root, args.state_dir, load_adapter(args.consumer_root), args.scope_root)
-        if args.command == "hook":
+        if args.command in {"update-fields", "revision"}:
+            binding = sessions.runtime_context(state_root=pilot.root)
+            if not binding:
+                # Plugin sessions already have their own per-client binding and
+                # consumer config. They do not use the standalone activation file.
+                session = os.environ.get("CODEX_THREAD_ID")
+                if session:
+                    folder = pilot.directory(session)
+                    config = folder / "native-consumer.json"
+                    if (config.is_file() and not config.is_symlink()
+                            and (folder / "binding.json").is_file()
+                            and Path(read_json(config)["consumer"]).resolve() == pilot.consumer_root):
+                        binding = sessions.ensure_binding(session, pilot.root)
+            if not binding:
+                raise PilotError("Native task identity unavailable")
+            session = binding["session_id"]
+            if args.command == "revision":
+                result = {"sha256": digest((pilot.directory(session) / "CARD.md").read_bytes())}
+            else:
+                fields = args.fields_file.read_bytes() if args.fields_file else sys.stdin.buffer.read()
+                result = pilot.update_fields(session, args.sha256, json.loads(fields), args.body_file)
+        elif args.command == "hook":
             raw = sys.stdin.buffer.read(256 * 1024 + 1)
             if len(raw) > 256 * 1024:
                 raise PilotError("hook input exceeds 256 KiB")
